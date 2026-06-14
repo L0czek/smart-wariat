@@ -1,0 +1,116 @@
+esphome:
+  name: smart-wariat
+  friendly_name: Smart Wariat
+
+esp8266:
+  board: nodemcuv2
+
+logger:
+
+#api:
+#  reboot_timeout: 0s
+
+ota:
+  platform: esphome
+
+wifi:
+  reboot_timeout: 0s
+  ap:
+    ssid: "XXX"
+    password: "XXX"
+
+web_server:
+  local: true
+
+status_led:
+  pin:
+    number: GPIO2
+    inverted: true
+
+button:
+  - platform: restart
+    name: "Reboot"
+
+switch:
+  - platform: gpio
+    pin: GPIO15
+    name: "Relay 1 output"
+    id: relay_1
+
+  - platform: gpio
+    pin: GPIO14
+    name: "Relay 2 voltage down"
+    id: relay_2
+
+  - platform: gpio
+    pin: GPIO12
+    name: "Relay 3 voltage up"
+    id: relay_3
+
+  - platform: gpio
+    pin: GPIO13
+    name: "Relay 4"
+    id: relay_4
+
+  - platform: gpio
+    pin:
+      number: GPIO5
+      inverted: true
+    name: "LED"
+    id: led
+
+sensor:
+  - platform: adc
+    pin: A0
+    name: "ADC Voltage"
+    update_interval: 250ms
+    unit_of_measurement: "V"
+
+cover:
+  - platform: time_based
+    name: "Voltage setting"
+    open_action:
+      - switch.turn_off: relay_3
+      - switch.turn_on: relay_2
+    open_duration: 7.5s
+    close_action:
+      - switch.turn_off: relay_2
+      - switch.turn_on: relay_3
+    close_duration: 7.5s
+    stop_action:
+      - switch.turn_off: relay_2
+      - switch.turn_off: relay_3
+    has_built_in_endstop: true
+
+number:
+  - platform: template
+    name: "Time Remaining"
+    id: countdown_seconds
+    optimistic: True
+    initial_value: -1
+    min_value: -1
+    max_value: 86400
+    step: 1
+    restore_value: false
+    unit_of_measurement: "s"
+    icon: "mdi:timer-outline"
+    mode: box
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: 'return (x >= 0);'
+            then:
+              - switch.turn_on: led
+              - switch.turn_on: relay_1
+            else:
+              - switch.turn_off: led
+              - switch.turn_off: relay_1
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          if(id(countdown_seconds).state >= 0) {
+            id(countdown_seconds).publish_state(id(countdown_seconds).state - 1);
+          }
