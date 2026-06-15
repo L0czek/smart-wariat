@@ -6,18 +6,24 @@ esp8266:
   board: nodemcuv2
 
 logger:
+  level: DEBUG
+  logs:
+    sensor: DEBUG
+    ct_clamp: DEBUG
+    adc: DEBUG
 
-#api:
-#  reboot_timeout: 0s
+api:
+  encryption:
+    key: !secret api_encryption_key
 
 ota:
   platform: esphome
 
 wifi:
   reboot_timeout: 0s
-  ap:
-    ssid: "XXX"
-    password: "XXX"
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  domain: .loczek.net
 
 web_server:
   local: true
@@ -59,29 +65,6 @@ switch:
     name: "LED"
     id: led
 
-sensor:
-  - platform: adc
-    pin: A0
-    name: "ADC Voltage"
-    update_interval: 250ms
-    unit_of_measurement: "V"
-
-cover:
-  - platform: time_based
-    name: "Voltage setting"
-    open_action:
-      - switch.turn_off: relay_3
-      - switch.turn_on: relay_2
-    open_duration: 7.5s
-    close_action:
-      - switch.turn_off: relay_2
-      - switch.turn_on: relay_3
-    close_duration: 7.5s
-    stop_action:
-      - switch.turn_off: relay_2
-      - switch.turn_off: relay_3
-    has_built_in_endstop: true
-
 number:
   - platform: template
     name: "Time Remaining"
@@ -106,6 +89,62 @@ number:
             else:
               - switch.turn_off: led
               - switch.turn_off: relay_1
+
+sensor:
+  - platform: adc
+    pin: A0
+    id: zmpt_adc
+    name: "ZMPT raw pin voltage"
+    update_interval: 5s
+    accuracy_decimals: 4
+    on_value:
+      then:
+        - lambda: |-
+            ESP_LOGD("zmpt", "raw A0 pin voltage (DC midpoint) = %.4f V", x);
+
+  - platform: ct_clamp
+    sensor: zmpt_adc
+    name: "Output Voltage"
+    id: output_voltage
+    unit_of_measurement: "V"
+    accuracy_decimals: 1
+    sample_duration: 100ms
+    update_interval: 5s
+    filters:
+      - lambda: |-
+          // Pre-calibration RMS at the ADC pin. Use THIS number for the
+          // right-hand side of the calibrate_linear pairs below.
+          ESP_LOGD("zmpt", "raw RMS (pre-calibration) = %.5f V", x);
+          return x;
+      - calibrate_linear:
+          - 0.039 -> 94.0
+          - 0.062 -> 145.0
+          - 0.093 -> 220.0
+          - 0.104 -> 269.0
+    on_value:
+      then:
+        - lambda: |-
+            ESP_LOGI("zmpt", "calibrated mains voltage = %.1f V", x);
+    on_value_range:
+      - below: 30.0
+        then:
+          - lambda: 'ESP_LOGW("zmpt", "voltage below 30V - check wiring / trimpot / calibration");'
+
+cover:
+  - platform: time_based
+    name: "Voltage setting"
+    open_action:
+      - switch.turn_off: relay_3
+      - switch.turn_on: relay_2
+    open_duration: 7.5s
+    close_action:
+      - switch.turn_off: relay_2
+      - switch.turn_on: relay_3
+    close_duration: 7.5s
+    stop_action:
+      - switch.turn_off: relay_2
+      - switch.turn_off: relay_3
+    has_built_in_endstop: true
 
 interval:
   - interval: 1s
